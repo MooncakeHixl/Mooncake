@@ -26,15 +26,12 @@ jobs:
     strategy:
       max-parallel: 2
       matrix:
-        arch: [aarch64, x86_64]
-        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13']
+        arch: [aarch64]
+        python-version: ['3.12']
         include:
           - arch: aarch64
             runner: ubuntu-22.04-arm
             cann_arch: aarch64
-          - arch: x86_64
-            runner: ubuntu-22.04
-            cann_arch: x86_64
 
     runs-on: ${{ matrix.runner }}
 
@@ -49,7 +46,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - name: Align wheel version with release tag
@@ -138,6 +135,7 @@ jobs:
           cmake_args=(
             -DWITH_CONDUCTOR=ON
             -DUSE_ASCEND_DIRECT=ON
+            -DUSE_TENT=ON
             -DUSE_ETCD=ON
             -DSTORE_USE_ETCD=ON
             -DBUILD_UNIT_TESTS=OFF
@@ -187,6 +185,7 @@ jobs:
           path: mooncake-wheel/dist-npu-py${{ steps.generate_tag_release.outputs.python_version_tag }}/*.whl
 
   publish-release:
+    if: false  # build-only: artifacts only, no release/publish
     needs: build
     runs-on: ubuntu-22.04
     environment: pypi
