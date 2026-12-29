@@ -94,3 +94,57 @@ jobs:
             --confcutdir="$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python" -q -x \
             "$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python/test_client_validation.py" 2>&1 \
             | grep -v "^\[New Thread\|^\[Thread debugging\|^Using host libthread\|^warning: Error disabling\|^\[Detach" | head -90
+
+  cuda-wheel:
+    name: CUDA wheel (published 0.3.14)
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.14']
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the published CUDA wheel and stub CUDA libraries
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --no-deps "mooncake-transfer-engine==0.3.14"
+          SP="$RUNNER_TEMP/venv/lib/python${{ matrix.python-version }}/site-packages"
+          mkdir -p "$RUNNER_TEMP/stub"
+          for so in libcudart.so.12 libcuda.so.1; do
+            c="$RUNNER_TEMP/stub/$(echo "$so" | tr -c 'a-zA-Z0-9\n' '_').c"
+            for f in $(find "$SP/mooncake" -name "*.so*"); do
+              readelf -d "$f" 2>/dev/null | grep -q "$so" && nm -D --undefined-only "$f" | awk '{print $2}' | sed 's/@.*//' | grep -E "^(cu|cuda)"
+            done | sort -u | sed 's/.*/void &(void); void &(void){}/' > "$c"
+            vs="${c%.c}.map"
+            { echo "$so {"; echo "  global:"; grep -o -E "^void [A-Za-z0-9_]+" "$c" | awk '{print "    "$2";"}'; echo "};"; } > "$vs"
+            gcc -shared -fPIC -Wl,-soname,"$so" -Wl,--version-script="$vs" -o "$RUNNER_TEMP/stub/$so" "$c"
+            echo "stub $so: $(grep -c '^    ' "$vs") symbols"
+          done
+          cat > "$RUNNER_TEMP/cuda_repro.py" <<'PY'
+          import sys, mooncake.engine as e
+          print("python", sys.version.split()[0], "| engine:", e.__file__, flush=True)
+          try:
+              e.create_rpc_client("not_an_int")
+          except TypeError as ex:
+              print("OK: TypeError raised from C++ as expected:", str(ex)[:60], flush=True)
+          PY
+          echo "== libunwind bundled in the CUDA wheel =="
+          ls "$SP"/mooncake_transfer_engine.libs/ | grep -E "libunwind" || echo "(none)"
+          U=$(ls "$SP"/mooncake_transfer_engine.libs/libunwind-*.so.* 2>/dev/null | head -1)
+          [ -n "$U" ] && echo "plain _Unwind_* exported: $(nm -D --defined-only "$U" | grep -c -E ' T _Unwind_')"
+      - name: Run a C++ exception path and record unwinder bindings
+        run: |
+          set +e
+          cd "$RUNNER_TEMP"
+          unset PYTHONPATH PYTHONHOME LD_PRELOAD
+          export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+          LD_LIBRARY_PATH="$RUNNER_TEMP/stub" LD_DEBUG=bindings,libs "$RUNNER_TEMP/venv/bin/python" -I "$RUNNER_TEMP/cuda_repro.py" > "$RUNNER_TEMP/ld.log" 2>&1
+          echo "exit=$?"
+          grep -E "^(python|OK|Traceback|Fatal|ImportError)" "$RUNNER_TEMP/ld.log" | head -5
+          echo "== who binds which _Unwind_* / personality symbol =="
+          grep -E "binding file .*(_Unwind_RaiseException|_Unwind_Resume|__gcc_personality_v0)" "$RUNNER_TEMP/ld.log" \
+            | sed -E 's/^[0-9]+:\s*//; s/ \[0\]//g; s#'"$RUNNER_TEMP"'/venv/lib/python[0-9.]+/site-packages/##g; s/normal symbol //' \
+            | sort | uniq -c | sort -rn | head -12
