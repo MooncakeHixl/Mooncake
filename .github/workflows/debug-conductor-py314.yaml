@@ -17,40 +17,40 @@ jobs:
           - python-version: '3.14'
             wheel: https://github.com/MooncakeHixl/Mooncake/releases/download/npu-v0.3.14.post4/mooncake_transfer_engine_npu-0.3.14.post4-cp314-cp314-manylinux_2_35_x86_64.whl
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: npu-v0.3.14.post4
+          sparse-checkout: mooncake-conductor/tests/python
+          sparse-checkout-cone-mode: false
+          path: src
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install wheel and tools
         run: |
           set -euo pipefail
-          python -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --no-deps "${{ matrix.wheel }}"
-          sudo apt-get update -qq && sudo apt-get install -y -qq gdb libibverbs1 >/dev/null
-          cat > "$RUNNER_TEMP/repro.py" <<'PY'
-          import sys, mooncake.conductor as c, mooncake._conductor as raw
-          print("python", sys.version.split()[0], "| _conductor:", raw.__file__, flush=True)
-          client = c.ConductorClient()
-          try:
-              client.register({"hash_profile": {"unknown": "value"}})
-          except ValueError as e:
-              print("OK: ValueError raised as expected:", e, flush=True)
-          PY
-          echo "== environment ==" | tee -a "$GITHUB_STEP_SUMMARY"
-          ldd --version | head -1
-          ls -l /usr/lib/x86_64-linux-gnu/libstdc++.so.6 /lib/x86_64-linux-gnu/libgcc_s.so.1 /lib/x86_64-linux-gnu/libunwind.so.8
-          strings /usr/lib/x86_64-linux-gnu/libstdc++.so.6 | grep -m1 "GLIBCXX_3.4.3[0-9]"
-      - name: Run repro
+          sudo apt-get update -qq && sudo apt-get install -y -qq gdb libibverbs1 patchelf >/dev/null
+          python -m venv --copies "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --no-deps "${{ matrix.wheel }}"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pytest pytest_timeout
+          patchelf --print-rpath "$RUNNER_TEMP/venv/bin/python" || true
+          echo "libpython resolved by:"; ldd "$RUNNER_TEMP/venv/bin/python" | grep -i libpython || echo "(statically linked or not found)"
+      - name: Run the smoke test's validation tests
         run: |
           set +e
-          "$RUNNER_TEMP/venv/bin/python" -I "$RUNNER_TEMP/repro.py"
-          echo "repro exit code: $?"
-      - name: Symbol bindings for the unwinder
-        run: |
-          set +e
-          LD_DEBUG=bindings "$RUNNER_TEMP/venv/bin/python" -I "$RUNNER_TEMP/repro.py" 2>&1 \
-            | grep -E "binding file .*(_conductor|libstdc\+\+|libgcc_s|libglog).*(_Unwind_Resume|_Unwind_RaiseException|_Unwind_GetRegionStart|_Unwind_Backtrace|__gcc_personality_v0|__gxx_personality_v0)" \
-            | sed -E 's/^[0-9]+:\s*//' | sort -u | head -40
+          cd "$RUNNER_TEMP"
+          env -u PYTHONPATH -u PYTHONHOME -u LD_LIBRARY_PATH -u LD_PRELOAD PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            "$RUNNER_TEMP/venv/bin/python" -I -m pytest -p pytest_timeout --timeout=60 --import-mode=importlib \
+            --confcutdir="$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python" -q -x \
+            "$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python/test_client_validation.py"
+          echo "pytest exit code: $?"
       - name: Backtrace under gdb
         run: |
           set +e
-          gdb -q -batch -ex run -ex bt -ex "info sharedlibrary" --args "$RUNNER_TEMP/venv/bin/python" -I "$RUNNER_TEMP/repro.py" 2>&1 | grep -v "^\[New Thread\|^\[Thread debugging\|^Using host libthread" | head -80
+          cd "$RUNNER_TEMP"
+          env -u PYTHONPATH -u PYTHONHOME -u LD_LIBRARY_PATH -u LD_PRELOAD PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            gdb -q -batch -ex run -ex bt -ex "info registers rip" -ex "x/6i \$pc" -ex "info sharedlibrary" \
+            --args "$RUNNER_TEMP/venv/bin/python" -I -m pytest -p pytest_timeout --timeout=60 --import-mode=importlib \
+            --confcutdir="$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python" -q -x \
+            "$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python/test_client_validation.py" 2>&1 \
+            | grep -v "^\[New Thread\|^\[Thread debugging\|^Using host libthread\|^warning: Error disabling\|^\[Detach" | head -90
