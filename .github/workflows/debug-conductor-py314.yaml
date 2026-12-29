@@ -52,7 +52,7 @@ jobs:
           unset PYTHONPATH PYTHONHOME LD_LIBRARY_PATH LD_PRELOAD
           PY="$RUNNER_TEMP/venv/bin/python"
           T="$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python"
-          COMMON=(-I -m pytest -p pytest_timeout --timeout=60 --import-mode=importlib --confcutdir="$T" -q -x "$T/test_client_validation.py")
+          COMMON=(-I -m pytest -p pytest_timeout --timeout=60 --import-mode=importlib --confcutdir="$T" -q -s "$T/test_client_validation.py")
           LD_DEBUG=bindings,libs "$PY" "${COMMON[@]}" >"$RUNNER_TEMP/ld.log" 2>&1
           echo "exit=$? lines=$(wc -l < "$RUNNER_TEMP/ld.log")"
           echo "== load order (calling init) =="
