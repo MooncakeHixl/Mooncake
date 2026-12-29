@@ -1012,9 +1012,13 @@ WHEEL_OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
 cd ..
 
 # Validate the final repaired artifact, not the build tree.
+if [ "${SKIP_CONDUCTOR_SMOKE:-0}" = "1" ]; then
+    echo "SKIP_CONDUCTOR_SMOKE=1: skipping the conductor wheel smoke test"
+else
 CONDUCTOR_CLIENT_LD_LIBRARY_PATH="${CONDUCTOR_CLIENT_LD_LIBRARY_PATH}" \
 CONDUCTOR_SERVER_LD_LIBRARY_PATH="${CONDUCTOR_SMOKE_DIR}:${LD_LIBRARY_PATH}" \
     python${PYTHON_VERSION} scripts/smoke_conductor_wheel.py "${WHEEL_OUTPUT_DIR}"/*.whl \
     --server "${CONDUCTOR_SMOKE_DIR}/mooncake_conductor"
+fi
 
 echo "Wheel package built and repaired successfully!"
