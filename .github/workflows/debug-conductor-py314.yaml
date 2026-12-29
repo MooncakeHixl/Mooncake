@@ -84,6 +84,11 @@ jobs:
             --confcutdir="$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python" -q \
             "$GITHUB_WORKSPACE/src/mooncake-conductor/tests/python/test_client_validation.py" 2>&1 | tail -3
           echo "experiment B exit code: $?"
+      - name: Upload loader log
+        uses: actions/upload-artifact@v4
+        with:
+          name: ld-npu-py${{ matrix.python-version }}
+          path: ${{ runner.temp }}/ld.log
       - name: Backtrace under gdb
         run: |
           set +e
@@ -109,6 +114,7 @@ jobs:
       - name: Install the published CUDA wheel and stub CUDA libraries
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq libibverbs1 >/dev/null
           python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q --no-deps "mooncake-transfer-engine==0.3.14"
           SP="$RUNNER_TEMP/venv/lib/python${{ matrix.python-version }}/site-packages"
@@ -148,3 +154,8 @@ jobs:
           grep -E "binding file .*(_Unwind_RaiseException|_Unwind_Resume|__gcc_personality_v0)" "$RUNNER_TEMP/ld.log" \
             | sed -E 's/^[0-9]+:\s*//; s/ \[0\]//g; s#'"$RUNNER_TEMP"'/venv/lib/python[0-9.]+/site-packages/##g; s/normal symbol //' \
             | sort | uniq -c | sort -rn | head -12
+      - name: Upload loader log
+        uses: actions/upload-artifact@v4
+        with:
+          name: ld-cuda-py${{ matrix.python-version }}
+          path: ${{ runner.temp }}/ld.log
