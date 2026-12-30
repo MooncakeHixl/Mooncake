@@ -1,0 +1,41 @@
+name: Diagnose Python development files in the manylinux image
+
+on:
+  push:
+    branches:
+      - debug/conductor-py314-x86
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    container: pytorch/manylinux2_28-builder:cuda12.8
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.12', '3.14']
+    steps:
+      - name: Probe
+        shell: bash
+        run: |
+          set +e
+          V="${{ matrix.python-version }}"; N="$(echo "$V" | tr -d '.')"
+          R="/opt/python/cp${N}-cp${N}"
+          echo "== $R =="
+          echo "cmake: $(cmake --version | head -1)"
+          echo "-- include --"; ls "$R/include" 2>&1 | head -3; ls "$R/include/python${V}/Python.h" 2>&1
+          echo "-- lib --"; ls "$R/lib" 2>&1 | grep -i -E "python|\.so|\.a" | head -6
+          echo "-- sysconfig --"
+          "$R/bin/python${V}" -c "import sysconfig; print({k: sysconfig.get_config_var(k) for k in ('LIBDIR','LDLIBRARY','INSTSONAME','INCLUDEPY','PLATINCLUDE','Py_ENABLE_SHARED','LIBRARY')})"
+          echo "-- FindPython3 full Development --"
+          mkdir -p /tmp/p && cd /tmp/p
+          cat > CMakeLists.txt <<'CM'
+          cmake_minimum_required(VERSION 3.16)
+          project(p NONE)
+          set(Python3_ARTIFACTS_INTERACTIVE ON)
+          find_package(Python3 COMPONENTS Interpreter Development)
+          message(STATUS "RESULT full: exec=${Python3_EXECUTABLE} inc='${Python3_INCLUDE_DIRS}' lib='${Python3_LIBRARIES}' found=${Python3_FOUND}")
+          unset(Python3_FOUND)
+          find_package(Python3 COMPONENTS Interpreter Development.Module)
+          message(STATUS "RESULT module: inc='${Python3_INCLUDE_DIRS}' found=${Python3_FOUND}")
+          CM
+          PATH="$R/bin:$PATH" cmake -S . -B b1 2>&1 | grep -E "RESULT|Could NOT|Python3_" | sed 's/^-- //' | head -8
