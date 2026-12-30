@@ -57,6 +57,9 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0
 
+      - name: Mark workspace safe for git
+        run: git config --global --add safe.directory '*'
+
       - name: Select Python ${{ matrix.python-version }} from the manylinux image
         shell: bash
         run: |
