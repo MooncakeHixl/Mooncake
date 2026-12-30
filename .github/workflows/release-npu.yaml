@@ -48,6 +48,7 @@ jobs:
 
     env:
       NPU_BUILD: "1"
+      NPU_MANYLINUX_BUILD: "1"
       GOEXPERIMENT: "norandomizedheapbase64"
 
     steps:
