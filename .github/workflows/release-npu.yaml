@@ -35,9 +35,6 @@ jobs:
         arch: [x86_64]
         python-version: ['3.14']
         include:
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            cann_arch: aarch64
           - arch: x86_64
             runner: ubuntu-24.04
             cann_arch: x86_64
@@ -68,6 +65,8 @@ jobs:
           PYBIN="/opt/python/cp${PYV_NODOT}-cp${PYV_NODOT}/bin"
           ls /opt/python | tr '\n' ' '; echo
           echo "$PYBIN" >> "$GITHUB_PATH"
+          "$PYBIN/pip" install --quiet "cmake<4" setuptools wheel
+          echo "cmake: $("$PYBIN/cmake" --version | head -1)"
 
       - name: Set Python bin
         shell: bash
@@ -140,6 +139,8 @@ jobs:
           cd /tmp
           git clone https://gitcode.com/cann/hixl.git
           cd hixl
+          sed -i 's/find_package(Python3 COMPONENTS Interpreter Development)/find_package(Python3 COMPONENTS Interpreter Development.Module)/' cmake/find_3rd_party_packages.cmake
+          grep -n "find_package(Python3" cmake/find_3rd_party_packages.cmake
           bash build.sh -j$(nproc)
           $SUDO ./build_out/cann-hixl_*.run --full --quiet --pylocal --install-path=/usr/local/Ascend
 
