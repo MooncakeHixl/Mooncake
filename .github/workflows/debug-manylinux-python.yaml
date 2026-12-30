@@ -39,3 +39,14 @@ jobs:
           message(STATUS "RESULT module: inc='${Python3_INCLUDE_DIRS}' found=${Python3_FOUND}")
           CM
           PATH="$R/bin:$PATH" cmake -S . -B b1 2>&1 | grep -E "RESULT|Could NOT|Python3_" | sed 's/^-- //' | head -8
+          echo "-- with a newer cmake installed into the selected Python (as the CUDA workflow does) --"
+          "$R/bin/pip" install -q "cmake<4" 2>&1 | tail -1
+          echo "cmake now: $(PATH="$R/bin:$PATH" cmake --version | head -1)"
+          rm -rf b2
+          PATH="$R/bin:$PATH" cmake -S . -B b2 2>&1 | grep -E "RESULT|Could NOT" | sed 's/^-- //' | head -4
+          echo "-- plus compatibility symlink for the stale sysconfig paths --"
+          B="$(dirname "$(dirname "$("$R/bin/python${V}" -c 'import sysconfig; print(sysconfig.get_config_var("INCLUDEPY"))')")")"
+          [ -e "$B" ] || ln -s "$R" "$B"
+          echo "symlink: $B -> $(readlink "$B")"
+          rm -rf b3
+          PATH="$R/bin:$PATH" cmake -S . -B b3 2>&1 | grep -E "RESULT|Could NOT" | sed 's/^-- //' | head -4
